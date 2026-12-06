@@ -91,6 +91,20 @@ test("chat validates input and hides provider failures", async () => {
   });
 });
 
+test("JSON requests over the configured size limit return 413", async () => {
+  const database = createDatabase(":memory:");
+  await withServer({ database }, async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "x".repeat(20_000) }),
+    });
+
+    assert.equal(response.status, 413);
+    assert.deepEqual(await response.json(), { error: "Request body exceeds the 16 KB limit." });
+  });
+});
+
 test("agent input rejects live execution and unsupported schedules", () => {
   const database = createDatabase(":memory:");
   assert.throws(() => createAgent({

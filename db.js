@@ -1,6 +1,5 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const Database = require("better-sqlite3");
 require("./config");
 
 const defaultPath = process.env.OPENCLAW_DB_PATH || path.join(__dirname, "data", "app.db");
@@ -10,7 +9,8 @@ function openDatabase(filePath) {
     const BetterSqlite3 = require("better-sqlite3");
     return new BetterSqlite3(filePath);
   } catch (error) {
-    if (!String(error.message).includes("Could not locate the bindings file")) {
+    const missingBinding = String(error.message).includes("Could not locate the bindings file");
+    if (!missingBinding && error.code !== "ERR_DLOPEN_FAILED") {
       throw error;
     }
     const { DatabaseSync } = require("node:sqlite");

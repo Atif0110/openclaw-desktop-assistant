@@ -20,7 +20,7 @@ OpenClaw is a local chat interface with optional Ollama or OpenAI responses and 
 
 ## Requirements
 
-- Node.js 18 or later with `better-sqlite3` installed successfully. The built-in SQLite fallback is available on Node.js 22 or later.
+- Node.js 20 or later. The app uses `better-sqlite3`; Node.js 22 or later can use the built-in SQLite fallback when the native binding is unavailable.
 - Either a local Ollama installation and model, or an OpenAI API key
 
 ## Run locally

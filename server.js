@@ -124,6 +124,9 @@ function createApp({
     if (error instanceof SyntaxError && "body" in error) {
       return res.status(400).json({ error: "Request body must be valid JSON." });
     }
+    if (error.status === 413) {
+      return res.status(413).json({ error: "Request body exceeds the 16 KB limit." });
+    }
     console.error("Request failed:", error.message);
     return res.status(500).json({ error: "Request could not be completed." });
   });
