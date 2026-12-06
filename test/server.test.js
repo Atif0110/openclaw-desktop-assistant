@@ -32,6 +32,20 @@ test("health reports local provider without claiming live actions", async () => 
   });
 });
 
+test("root serves the interactive local workbench", async () => {
+  const database = createDatabase(":memory:");
+  await withServer({ database }, async (baseUrl) => {
+    const response = await fetch(baseUrl);
+    const html = await response.text();
+
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type"), /text\/html/);
+    assert.match(html, /LOCAL WORKBENCH/);
+    assert.match(html, /dry-run only/);
+    assert.match(html, /focus-visible/);
+  });
+});
+
 test("agent preview requires approval and saves only a sandbox job", async () => {
   const database = createDatabase(":memory:");
   let scheduled = null;

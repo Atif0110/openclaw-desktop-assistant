@@ -3,82 +3,319 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="dark">
-  <title>OpenClaw local assistant</title>
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#dfdcd4">
+  <meta name="description" content="A local OpenClaw assistant with scheduled dry-run jobs and a conversation interface.">
+  <title>OpenClaw · Local assistant</title>
   <style>
-    :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; background: #0b1020; color: #eef2ff; }
+    :root {
+      color-scheme: light;
+      --putty: #dfdcd4;
+      --surface: #ebe8e0;
+      --surface-raised: #f5f2eb;
+      --line: #2b2b28;
+      --line-soft: #b5b2a8;
+      --ink: #1c1c1a;
+      --muted: #57564f;
+      --screen: #181917;
+      --terminal-ink: #d8dcd2;
+      --orange: #d4522a;
+      --blue: #316d94;
+      --red: #a33a34;
+      font: 15px/1.5 "Segoe UI", system-ui, sans-serif;
+      background: var(--putty);
+      color: var(--ink);
+    }
     * { box-sizing: border-box; }
-    body { min-height: 100vh; margin: 0; padding: 24px; display: grid; place-items: center; }
-    main { width: min(100%, 720px); min-height: min(720px, calc(100vh - 48px)); display: flex; flex-direction: column; overflow: hidden; border: 1px solid #26324b; border-radius: 18px; background: #111a2b; box-shadow: 0 24px 70px #0006; }
-    header { padding: 20px 24px; border-bottom: 1px solid #26324b; }
-    h1 { margin: 0; font-size: 1.15rem; }
-    header p { margin: 5px 0 0; color: #a8b3c7; font-size: .88rem; }
-    #messages { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; overflow: auto; padding: 20px 24px; }
-    .message { max-width: min(90%, 560px); margin: 0; padding: 11px 14px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; background: #1d2a40; }
-    .user { align-self: flex-end; background: #244b98; }
-    .error { border: 1px solid #8d3d4c; background: #3a202d; }
-    form { display: flex; gap: 10px; padding: 16px 18px; border-top: 1px solid #26324b; }
-    input { min-width: 0; flex: 1; border: 1px solid #34435e; border-radius: 10px; padding: 12px; background: #0b1020; color: inherit; font: inherit; }
-    button { border: 0; border-radius: 10px; padding: 0 20px; background: #386be0; color: white; font: inherit; font-weight: 650; cursor: pointer; }
-    button:disabled { cursor: wait; opacity: .65; }
-    input:focus-visible, button:focus-visible { outline: 3px solid #9bb8ff; outline-offset: 2px; }
-    @media (max-width: 520px) { body { padding: 0; } main { min-height: 100vh; border: 0; border-radius: 0; } header { padding: 18px; } #messages { padding: 16px; } form { padding: 12px; } button { padding-inline: 15px; } }
+    body { min-height: 100vh; margin: 0; padding: clamp(0px, 3vw, 32px); }
+    button, input { font: inherit; }
+    button { color: inherit; }
+    button:focus-visible, input:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+    .app {
+      width: min(100%, 1440px); min-height: min(850px, calc(100vh - 64px)); margin: 0 auto;
+      border: 2px solid var(--line); background: var(--surface); box-shadow: 7px 7px 0 var(--line);
+    }
+    .masthead {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+      padding: 16px 20px; border-bottom: 2px solid var(--line); background: #d6d2c7;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .mark { width: 36px; height: 36px; display: grid; place-items: center; border: 2px solid var(--line); background: var(--orange); color: white; font: 700 13px/1 "Cascadia Code", Consolas, monospace; }
+    h1 { margin: 0; font: 600 17px/1.2 "Cascadia Code", Consolas, monospace; letter-spacing: -.03em; }
+    .subtitle { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+    .status-block { display: flex; align-items: flex-end; flex-direction: column; gap: 5px; font: 11px/1.4 "Cascadia Code", Consolas, monospace; }
+    .status { display: inline-flex; align-items: center; gap: 7px; padding: 5px 8px; border: 1px solid var(--line); background: var(--surface-raised); }
+    .status::before { content: ""; width: 8px; height: 8px; background: #8a8a7d; border-radius: 50%; }
+    .status[data-state="online"]::before { background: #286848; }
+    .status[data-state="offline"]::before { background: var(--red); }
+    .provider { color: var(--muted); }
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr) 350px; min-height: 600px; }
+    .console { min-width: 0; display: flex; flex-direction: column; border-right: 2px solid var(--line); }
+    .section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 15px; border-bottom: 1px solid var(--line); font: 600 11px/1.4 "Cascadia Code", Consolas, monospace; text-transform: uppercase; letter-spacing: .06em; }
+    .section-head small { color: var(--muted); font: 10px/1.4 "Cascadia Code", Consolas, monospace; text-transform: none; letter-spacing: 0; }
+    .messages { flex: 1; min-height: 360px; max-height: calc(100vh - 300px); overflow: auto; padding: 20px; background: var(--screen); color: var(--terminal-ink); font: 13px/1.65 "Cascadia Code", Consolas, monospace; }
+    .message { width: fit-content; max-width: min(90%, 760px); margin: 0 0 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .message__role { display: block; margin-bottom: 2px; color: #e07a3f; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; }
+    .message--user { margin-left: auto; color: #e6edf0; }
+    .message--user .message__role { color: #91bfd8; }
+    .message--error .message__role { color: #ff8d83; }
+    .message--pending { color: #b5b2a8; }
+    .quick-actions { display: flex; flex-wrap: wrap; gap: 7px; padding: 10px 12px; border-top: 1px solid var(--line-soft); background: var(--surface-raised); }
+    .quick-action, .send-button { min-height: 38px; border: 1px solid var(--line); padding: 7px 11px; cursor: pointer; font: 11px/1.2 "Cascadia Code", Consolas, monospace; }
+    .quick-action { background: transparent; }
+    .quick-action:hover:not(:disabled) { background: #dedbd1; }
+    .send-button { background: var(--orange); color: white; font-weight: 700; }
+    .send-button:hover:not(:disabled) { background: #b94120; }
+    button:disabled { cursor: wait; opacity: .55; }
+    .composer { display: flex; gap: 8px; padding: 12px; border-top: 2px solid var(--line); background: #e3e0d6; }
+    .composer input { flex: 1; min-width: 0; min-height: 42px; border: 1px solid var(--line); padding: 9px 11px; background: white; color: var(--ink); font: 13px "Cascadia Code", Consolas, monospace; }
+    .inspector { display: flex; flex-direction: column; gap: 0; min-width: 0; background: var(--surface); }
+    .inspector-section { min-width: 0; }
+    .inspector-section + .inspector-section { border-top: 2px solid var(--line); }
+    .inspector-body { padding: 12px; }
+    .helper { margin: 0 0 10px; color: var(--muted); font-size: 11px; }
+    .record-list { display: grid; gap: 7px; margin: 0; padding: 0; list-style: none; }
+    .record { border: 1px solid var(--line); background: var(--surface-raised); padding: 10px; }
+    .record__top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+    .record__name { min-width: 0; font: 600 12px/1.4 "Cascadia Code", Consolas, monospace; overflow-wrap: anywhere; }
+    .record__meta { margin: 6px 0 0; color: var(--muted); font: 10px/1.5 "Cascadia Code", Consolas, monospace; }
+    .badge { display: inline-block; flex: none; padding: 3px 6px; border: 1px solid #286848; color: #20523c; background: #edf4ed; font: 10px/1.2 "Cascadia Code", Consolas, monospace; text-transform: uppercase; }
+    .log-list { max-height: 250px; overflow: auto; display: grid; gap: 0; margin: 0; padding: 0; list-style: none; border: 1px solid var(--line); background: white; }
+    .log-item { padding: 9px; border-bottom: 1px solid #e2dfd7; font: 10px/1.5 "Cascadia Code", Consolas, monospace; overflow-wrap: anywhere; }
+    .log-item:last-child { border-bottom: 0; }
+    .log-time { display: block; margin-bottom: 3px; color: var(--muted); }
+    .empty { padding: 14px 10px; border: 1px dashed var(--line-soft); color: var(--muted); font-size: 12px; }
+    .footnote { margin-top: auto; padding: 12px; border-top: 1px solid var(--line-soft); color: var(--muted); font: 10px/1.5 "Cascadia Code", Consolas, monospace; }
+    @media (max-width: 900px) {
+      body { padding: 0; }
+      .app { min-height: 100vh; box-shadow: none; }
+      .layout { grid-template-columns: 1fr; }
+      .console { border-right: 0; border-bottom: 2px solid var(--line); min-height: 560px; }
+      .messages { max-height: 55vh; }
+      .inspector { display: grid; grid-template-columns: 1fr 1fr; }
+      .inspector-section + .inspector-section { border-top: 0; border-left: 2px solid var(--line); }
+    }
+    @media (max-width: 560px) {
+      .masthead { align-items: flex-start; padding: 13px; }
+      .status-block { align-items: flex-start; }
+      .inspector { display: block; }
+      .inspector-section + .inspector-section { border-top: 2px solid var(--line); border-left: 0; }
+      .composer { flex-wrap: wrap; }
+      .composer input { flex-basis: 100%; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; } }
   </style>
 </head>
 <body>
-  <main>
-    <header>
-      <h1>OpenClaw local assistant</h1>
-      <p>Scheduled jobs are dry runs. This demo does not browse, post, or comment.</p>
+  <div class="app">
+    <header class="masthead">
+      <div class="brand">
+        <span class="mark" aria-hidden="true">OC</span>
+        <div>
+          <h1>OPENCLAW <span aria-hidden="true">//</span> LOCAL WORKBENCH</h1>
+          <p class="subtitle">Conversation, scheduled dry runs, and local execution logs.</p>
+        </div>
+      </div>
+      <div class="status-block" aria-live="polite">
+        <span id="connection-status" class="status" data-state="checking">Checking local service</span>
+        <span id="provider-status" class="provider">Provider status unavailable</span>
+      </div>
     </header>
-    <section id="messages" aria-live="polite" aria-label="Conversation"></section>
-    <form id="chat-form">
-      <input id="message" name="message" autocomplete="off" maxlength="1000" aria-label="Message" placeholder="Try: create a trending dry-run" required>
-      <button id="send" type="submit">Send</button>
-    </form>
-  </main>
+
+    <main class="layout">
+      <section class="console" aria-labelledby="conversation-title">
+        <div class="section-head"><span id="conversation-title">Assistant console</span><small>POST /chat · dry-run actions only</small></div>
+        <div id="messages" class="messages" aria-live="polite" aria-relevant="additions text" aria-label="Conversation">
+          <p class="message"><span class="message__role">OpenClaw</span>This assistant can chat with the configured provider and create simulated scheduled jobs. It does not browse or publish to social platforms.</p>
+        </div>
+        <div class="quick-actions" aria-label="Dry-run shortcuts">
+          <button class="quick-action" type="button" data-message="trending">Preview trending dry run</button>
+          <button class="quick-action" type="button" data-message="hashtag">Preview hashtag dry run</button>
+          <button class="quick-action" type="button" data-message="approve">Approve pending preview</button>
+          <button class="quick-action" type="button" data-message="cancel">Cancel pending preview</button>
+        </div>
+        <form id="chat-form" class="composer">
+          <label class="sr-only" for="message">Message the local assistant</label>
+          <input id="message" name="message" autocomplete="off" maxlength="1000" placeholder="Ask the assistant or enter a dry-run command…" required>
+          <button id="send" class="send-button" type="submit">Send</button>
+        </form>
+      </section>
+
+      <aside class="inspector" aria-label="Local activity">
+        <section class="inspector-section" aria-labelledby="jobs-title">
+          <div class="section-head"><span id="jobs-title">Scheduled jobs</span><small>GET /agents</small></div>
+          <div class="inspector-body">
+            <p class="helper">Saved schedules run in dry-run mode and write local logs only.</p>
+            <ul id="jobs" class="record-list" aria-live="polite"></ul>
+          </div>
+        </section>
+        <section class="inspector-section" aria-labelledby="logs-title">
+          <div class="section-head"><span id="logs-title">Recent activity</span><small>GET /logs</small></div>
+          <div class="inspector-body">
+            <p class="helper">Newest local scheduler events appear first.</p>
+            <ul id="logs" class="log-list" aria-live="polite"></ul>
+          </div>
+        </section>
+        <p class="footnote">LOOPBACK SERVICE · LIVE ACTIONS DISABLED · REFRESHES EVERY 30 SECONDS</p>
+      </aside>
+    </main>
+  </div>
+
   <script>
     const form = document.getElementById("chat-form");
     const input = document.getElementById("message");
     const sendButton = document.getElementById("send");
     const messages = document.getElementById("messages");
+    const statusBadge = document.getElementById("connection-status");
+    const providerStatus = document.getElementById("provider-status");
+    const jobsList = document.getElementById("jobs");
+    const logsList = document.getElementById("logs");
+    const quickActions = [...document.querySelectorAll("[data-message]")];
 
-    function addMessage(text, role, isError = false) {
-      const paragraph = document.createElement("p");
-      paragraph.className = `message ${role}${isError ? " error" : ""}`;
-      paragraph.textContent = text;
-      messages.appendChild(paragraph);
+    function appendMessage(text, role, variant = "") {
+      const item = document.createElement("p");
+      item.className = `message message--${role}${variant ? ` message--${variant}` : ""}`;
+      const label = document.createElement("span");
+      label.className = "message__role";
+      label.textContent = role === "user" ? "You" : variant === "error" ? "Service" : "OpenClaw";
+      const body = document.createElement("span");
+      body.textContent = text;
+      item.append(label, body);
+      messages.append(item);
       messages.scrollTop = messages.scrollHeight;
-      return paragraph;
+      return item;
     }
 
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const message = input.value.trim();
-      if (!message || sendButton.disabled) return;
+    async function getJson(path) {
+      const response = await fetch(path, { headers: { Accept: "application/json" } });
+      let body;
+      try { body = await response.json(); } catch { body = null; }
+      if (!response.ok) throw new Error(body?.error || `Request failed (${response.status}).`);
+      return body;
+    }
 
-      addMessage(message, "user");
+    function showEmpty(list, message, className) {
+      const row = document.createElement("li");
+      row.className = className;
+      row.textContent = message;
+      list.replaceChildren(row);
+    }
+
+    function renderJobs(agents) {
+      jobsList.replaceChildren();
+      if (!agents.length) {
+        showEmpty(jobsList, "No scheduled jobs yet. Preview a dry run from the console to get started.", "empty");
+        return;
+      }
+      for (const agent of agents) {
+        const row = document.createElement("li");
+        row.className = "record";
+        const top = document.createElement("div");
+        top.className = "record__top";
+        const name = document.createElement("strong");
+        name.className = "record__name";
+        name.textContent = agent.name || `Job ${agent.id}`;
+        const badge = document.createElement("span");
+        badge.className = "badge";
+        badge.textContent = agent.sandbox ? "Dry run" : "Disabled";
+        const meta = document.createElement("p");
+        meta.className = "record__meta";
+        meta.textContent = `${agent.schedule || "No schedule"} · local scheduler`;
+        top.append(name, badge);
+        row.append(top, meta);
+        jobsList.append(row);
+      }
+    }
+
+    function renderLogs(logs) {
+      logsList.replaceChildren();
+      if (!logs.length) {
+        showEmpty(logsList, "No scheduler activity yet.", "empty");
+        return;
+      }
+      for (const log of logs) {
+        const row = document.createElement("li");
+        row.className = "log-item";
+        const time = document.createElement("time");
+        time.className = "log-time";
+        const parsed = Date.parse(log.created_at);
+        time.dateTime = Number.isNaN(parsed) ? "" : new Date(parsed).toISOString();
+        time.textContent = Number.isNaN(parsed) ? "Time unavailable" : new Date(parsed).toLocaleString();
+        const message = document.createElement("span");
+        message.textContent = log.message || "Activity recorded.";
+        row.append(time, message);
+        logsList.append(row);
+      }
+    }
+
+    async function refreshActivity() {
+      const settled = await Promise.allSettled([
+        getJson("/health"),
+        getJson("/agents"),
+        getJson("/logs?limit=20"),
+      ]);
+      const [healthResult, agentsResult, logsResult] = settled;
+
+      if (healthResult.status === "fulfilled" && healthResult.value.status === "ok") {
+        statusBadge.dataset.state = "online";
+        statusBadge.textContent = healthResult.value.live_actions_enabled
+          ? "Local service · live actions enabled"
+          : "Local service · dry-run only";
+        providerStatus.textContent = `Provider: ${healthResult.value.provider || "unavailable"} · ${window.location.host}`;
+      } else {
+        statusBadge.dataset.state = "offline";
+        statusBadge.textContent = "Local service unavailable";
+        providerStatus.textContent = "Start the local server, then refresh this page.";
+      }
+
+      if (agentsResult.status === "fulfilled") renderJobs(agentsResult.value.agents || []);
+      else showEmpty(jobsList, "Could not load scheduled jobs. Retry when the service is online.", "empty");
+
+      if (logsResult.status === "fulfilled") renderLogs(logsResult.value.logs || []);
+      else showEmpty(logsList, "Could not load local activity.", "empty");
+    }
+
+    async function sendMessage(message) {
+      const cleaned = String(message || "").trim();
+      if (!cleaned || sendButton.disabled) return;
+
+      appendMessage(cleaned, "user");
       input.value = "";
       sendButton.disabled = true;
-      const status = addMessage("Working…", "assistant");
-
+      quickActions.forEach((button) => { button.disabled = true; });
+      const pending = appendMessage("Working…", "assistant", "pending");
       try {
         const response = await fetch("/chat", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ message }),
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ message: cleaned }),
         });
-        const result = await response.json();
-        status.textContent = result.reply || result.error || "The server returned no message.";
-        if (!response.ok) status.classList.add("error");
-      } catch {
-        status.textContent = "Could not reach the local server. Check that OpenClaw is running and try again.";
-        status.classList.add("error");
+        let result;
+        try { result = await response.json(); } catch { result = null; }
+        if (!response.ok) throw new Error(result?.error || `Request failed (${response.status}).`);
+        pending.classList.remove("message--pending");
+        pending.querySelector("span:last-child").textContent = result?.reply || "The service returned no message.";
+        await refreshActivity();
+      } catch (error) {
+        pending.remove();
+        appendMessage(error instanceof Error ? error.message : "The request could not be completed.", "assistant", "error");
       } finally {
         sendButton.disabled = false;
+        quickActions.forEach((button) => { button.disabled = false; });
         input.focus();
       }
+    }
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void sendMessage(input.value);
     });
+    quickActions.forEach((button) => {
+      button.addEventListener("click", () => void sendMessage(button.dataset.message));
+    });
+
+    void refreshActivity();
+    window.setInterval(() => void refreshActivity(), 30_000);
   </script>
 </body>
 </html>
