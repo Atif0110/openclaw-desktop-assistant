@@ -31,6 +31,8 @@
     button, input { font: inherit; }
     button { color: inherit; }
     button:focus-visible, input:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; }
+    .skip-link { position: fixed; z-index: 2; top: 8px; left: 8px; padding: 9px 12px; transform: translateY(-160%); border: 2px solid var(--line); background: var(--surface-raised); color: var(--ink); font-weight: 700; }
+    .skip-link:focus { transform: translateY(0); }
     .app {
       width: min(100%, 1440px); min-height: min(850px, calc(100vh - 64px)); margin: 0 auto;
       border: 2px solid var(--line); background: var(--surface); box-shadow: 7px 7px 0 var(--line);
@@ -107,6 +109,7 @@
   </style>
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to conversation</a>
   <div class="app">
     <header class="masthead">
       <div class="brand">
@@ -122,7 +125,7 @@
       </div>
     </header>
 
-    <main class="layout">
+    <main class="layout" id="main-content" tabindex="-1">
       <section class="console" aria-labelledby="conversation-title">
         <div class="section-head"><span id="conversation-title">Assistant console</span><small>POST /chat · dry-run actions only</small></div>
         <div id="messages" class="messages" aria-live="polite" aria-relevant="additions text" aria-label="Conversation">

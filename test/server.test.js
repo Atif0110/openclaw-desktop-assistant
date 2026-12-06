@@ -43,6 +43,8 @@ test("root serves the interactive local workbench", async () => {
     assert.match(html, /LOCAL WORKBENCH/);
     assert.match(html, /dry-run only/);
     assert.match(html, /focus-visible/);
+    assert.match(html, /Skip to conversation/);
+    assert.match(html, /id="main-content" tabindex="-1"/);
   });
 });
 
