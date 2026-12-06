@@ -1,121 +1,156 @@
+const path = require("node:path");
 const express = require("express");
-const cors = require("cors");
 
-const db = require("./db");
-const { chat } = require("./llmRouter");
-const { createAgent } = require("./agentManager");
-const { startScheduler } = require("./scheduler");
+const { db } = require("./db");
+const { chat, selectedProvider } = require("./llmRouter");
+const { createAgent, getAgents } = require("./agentManager");
+const { createScheduler } = require("./scheduler");
 
-const app = express();
-app.use(cors());
-app.use(express.json());
+function createApp({
+  database = db,
+  chatAssistant = chat,
+  providerName = selectedProvider,
+  onAgentCreated = () => {},
+} = {}) {
+  const app = express();
+  let pendingAgent = null;
 
-/* ---------------- MEMORY FOR APPROVAL FLOW ---------------- */
-let pendingAgent = null;
+  app.disable("x-powered-by");
+  app.use(express.json({ limit: "16kb" }));
 
-/* ---------------- CHAT ROUTE ---------------- */
+  app.get("/", (_req, res) => {
+    res.sendFile(path.join(__dirname, "ui", "index.html"));
+  });
 
-app.post("/chat", async (req, res) => {
-  const msg = req.body.message.toLowerCase().trim();
-  console.log("CHAT:", msg);
+  app.get("/health", (_req, res) => {
+    let provider = "unavailable";
+    try {
+      provider = providerName();
+    } catch {}
+    res.json({ status: "ok", provider, live_actions_enabled: false });
+  });
 
-  /* ---------------- SETUP ---------------- */
-  if (msg.includes("setup")) {
-    return res.json({
-      reply:
-        "Detecting OS...\n" +
-        "Checking dependencies...\n" +
-        "Installing OpenClaw...\n" +
-        "Setup complete ✅\n\n" +
-        "You can now create agents!"
-    });
+  app.post("/chat", async (req, res) => {
+    const message = req.body?.message;
+    if (typeof message !== "string" || !message.trim() || message.length > 1000) {
+      return res.status(400).json({ error: "Message must contain 1 to 1000 characters." });
+    }
+
+    const normalized = message.trim().toLowerCase();
+    if (normalized.includes("setup")) {
+      return res.json({
+        reply: "OpenClaw does not install software automatically. Follow the manual setup steps in the README, then check /health.",
+      });
+    }
+
+    if (normalized.includes("trending")) {
+      pendingAgent = {
+        name: "Trending dry-run",
+        type: "post",
+        content: "Review trending OpenClaw topics (simulation only).",
+        schedule: "*/5 * * * *",
+        sandbox: true,
+      };
+      return res.json({
+        reply: "Demo preview: a five-minute scheduled task will write a dry-run log. It does not discover trends or publish content. Reply 'approve' to save this simulated job, or 'cancel' to discard it.",
+      });
+    }
+
+    if (normalized.includes("hashtag")) {
+      pendingAgent = {
+        name: "Hashtag dry-run",
+        type: "comment",
+        content: "Review OpenClaw hashtag content (simulation only).",
+        schedule: "*/10 * * * *",
+        sandbox: true,
+      };
+      return res.json({
+        reply: "Demo preview: a ten-minute scheduled task will write a dry-run log. It does not search for or comment on posts. Reply 'approve' to save this simulated job, or 'cancel' to discard it.",
+      });
+    }
+
+    if (normalized === "approve") {
+      if (!pendingAgent) {
+        return res.json({ reply: "There is no pending agent preview to approve." });
+      }
+      try {
+        const agent = createAgent(pendingAgent, database);
+        onAgentCreated(agent);
+        pendingAgent = null;
+        return res.json({ reply: "Dry-run job saved. Scheduled runs only write local logs; no browser or social platform is contacted." });
+      } catch (error) {
+        console.error("Could not save agent configuration:", error.message);
+        return res.status(400).json({ error: "The agent configuration could not be saved." });
+      }
+    }
+
+    if (normalized === "cancel") {
+      pendingAgent = null;
+      return res.json({ reply: "Agent preview discarded." });
+    }
+
+    try {
+      return res.json({ reply: await chatAssistant(message.trim()) });
+    } catch {
+      return res.status(503).json({
+        error: "The language model is unavailable. Start Ollama or configure OPENAI_API_KEY, then try again.",
+      });
+    }
+  });
+
+  app.get("/agents", (_req, res) => {
+    const agents = getAgents(database).map((agent) => ({
+      id: agent.id,
+      name: agent.name,
+      schedule: agent.schedule,
+      sandbox: agent.sandbox === 1,
+    }));
+    res.json({ agents });
+  });
+
+  app.get("/logs", (req, res) => {
+    const rawLimit = req.query.limit === undefined ? "100" : req.query.limit;
+    const limit = Number(rawLimit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+      return res.status(400).json({ error: "limit must be an integer from 1 to 1000." });
+    }
+    const logs = database.prepare(
+      "SELECT id, agent_id, message, created_at FROM logs ORDER BY id DESC LIMIT ?",
+    ).all(limit);
+    return res.json({ logs });
+  });
+
+  app.use((error, _req, res, _next) => {
+    if (error instanceof SyntaxError && "body" in error) {
+      return res.status(400).json({ error: "Request body must be valid JSON." });
+    }
+    console.error("Request failed:", error.message);
+    return res.status(500).json({ error: "Request could not be completed." });
+  });
+
+  app.use((_req, res) => res.status(404).json({ error: "Route not found." }));
+  return app;
+}
+
+function startServer({ port = Number(process.env.PORT || 3001), database = db } = {}) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    throw new TypeError("PORT must be an integer from 1 to 65535.");
   }
 
-  /* ---------------- CREATE TRENDING AGENT ---------------- */
-  if (msg.includes("trending")) {
-    pendingAgent = {
-      name: "TrendingAgent",
-      type: "post",
-      content: "Posting about trending OpenClaw topics 🚀",
-      schedule: "*/5 * * * *",
-      sandbox: 1
-    };
+  const scheduler = createScheduler(database);
+  const app = createApp({
+    database,
+    onAgentCreated: scheduler.scheduleAgent,
+  });
+  const server = app.listen(port, "127.0.0.1", () => {
+    console.log(`OpenClaw is listening at http://127.0.0.1:${port}`);
+  });
+  scheduler.start();
+  return { server, scheduler };
+}
 
-    return res.json({
-      reply:
-        "Trending LinkedIn Agent Preview:\n\n" +
-        "Goal: Post trending OpenClaw topics\n" +
-        "Schedule: Every 5 minutes\n" +
-        "Sandbox: ON\n\n" +
-        "Type 'approve' or 'cancel'"
-    });
-  }
+if (require.main === module) {
+  startServer();
+}
 
-  /* ---------------- CREATE HASHTAG AGENT ---------------- */
-  if (msg.includes("hashtag")) {
-    pendingAgent = {
-      name: "HashtagAgent",
-      type: "comment",
-      content: "#openclaw promo",
-      schedule: "*/10 * * * *",
-      sandbox: 1
-    };
-
-    return res.json({
-      reply:
-        "Hashtag Comment Agent Preview:\n\n" +
-        "Goal: Comment on #openclaw posts\n" +
-        "Schedule: Every 10 minutes\n" +
-        "Sandbox: ON\n\n" +
-        "Type 'approve' or 'cancel'"
-    });
-  }
-
-  /* ---------------- APPROVE ---------------- */
-  if (msg === "approve" && pendingAgent) {
-    createAgent(pendingAgent);
-    pendingAgent = null;
-
-    return res.json({ reply: "Agent deployed successfully ✅" });
-  }
-
-  /* ---------------- CANCEL ---------------- */
-  if (msg === "cancel" && pendingAgent) {
-    pendingAgent = null;
-    return res.json({ reply: "Agent creation cancelled." });
-  }
-
-  /* ---------------- FALLBACK TO LLM ---------------- */
-  const reply = await chat(req.body.message);
-  res.json({ reply });
-});
-
-/* ---------------- SETTINGS ---------------- */
-
-app.post("/setKey", (req, res) => {
-  db.prepare(
-    "INSERT OR REPLACE INTO settings(key,value) VALUES('apiKey',?)"
-  ).run(req.body.key);
-  res.sendStatus(200);
-});
-
-/* ---------------- DIRECT AGENT API ---------------- */
-
-app.post("/createAgent", (req, res) => {
-  createAgent(req.body);
-  res.sendStatus(200);
-});
-
-/* ---------------- LOGS ---------------- */
-
-app.get("/logs", (req, res) => {
-  res.json(db.prepare("SELECT * FROM logs").all());
-});
-
-/* ---------------- START SERVER ---------------- */
-
-app.listen(3001, () => {
-  startScheduler();
-  console.log("Scheduler started");
-  console.log("Server running 3001");
-});
+module.exports = { app: createApp(), createApp, startServer };

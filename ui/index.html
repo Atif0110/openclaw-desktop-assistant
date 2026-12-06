@@ -1,153 +1,84 @@
-<!DOCTYPE html>
-<html>
+<!doctype html>
+<html lang="en">
 <head>
-<meta charset="UTF-8">
-<title>Personaliz Assistant</title>
-
-<style>
-body{
-  margin:0;
-  font-family:Segoe UI, sans-serif;
-  background:linear-gradient(135deg,#1e1e2f,#2c2c54);
-  display:flex;
-  justify-content:center;
-  align-items:center;
-  height:100vh;
-  color:white;
-}
-
-#app{
-  width:420px;
-  height:600px;
-  background:#0f172a;
-  border-radius:16px;
-  display:flex;
-  flex-direction:column;
-  box-shadow:0 20px 40px rgba(0,0,0,0.5);
-  overflow:hidden;
-}
-
-#header{
-  padding:18px;
-  font-size:20px;
-  font-weight:600;
-  background:#020617;
-  border-bottom:1px solid #1f2937;
-}
-
-#chat{
-  flex:1;
-  padding:15px;
-  overflow-y:auto;
-  display:flex;
-  flex-direction:column;
-  gap:12px;
-}
-
-.msg{
-  padding:10px 14px;
-  border-radius:14px;
-  max-width:75%;
-  line-height:1.4;
-  font-size:14px;
-}
-
-.user{
-  background:#2563eb;
-  align-self:flex-end;
-}
-
-.bot{
-  background:#1f2937;
-  align-self:flex-start;
-}
-
-#inputArea{
-  display:flex;
-  border-top:1px solid #1f2937;
-}
-
-#msg{
-  flex:1;
-  padding:14px;
-  border:none;
-  outline:none;
-  font-size:14px;
-  background:#020617;
-  color:white;
-}
-
-button{
-  background:#22c55e;
-  border:none;
-  padding:0 20px;
-  font-size:15px;
-  cursor:pointer;
-  color:white;
-}
-
-button:hover{
-  background:#16a34a;
-}
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>OpenClaw local assistant</title>
+  <style>
+    :root { color-scheme: dark; font: 16px/1.5 system-ui, sans-serif; background: #0b1020; color: #eef2ff; }
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; padding: 24px; display: grid; place-items: center; }
+    main { width: min(100%, 720px); min-height: min(720px, calc(100vh - 48px)); display: flex; flex-direction: column; overflow: hidden; border: 1px solid #26324b; border-radius: 18px; background: #111a2b; box-shadow: 0 24px 70px #0006; }
+    header { padding: 20px 24px; border-bottom: 1px solid #26324b; }
+    h1 { margin: 0; font-size: 1.15rem; }
+    header p { margin: 5px 0 0; color: #a8b3c7; font-size: .88rem; }
+    #messages { flex: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; overflow: auto; padding: 20px 24px; }
+    .message { max-width: min(90%, 560px); margin: 0; padding: 11px 14px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; background: #1d2a40; }
+    .user { align-self: flex-end; background: #244b98; }
+    .error { border: 1px solid #8d3d4c; background: #3a202d; }
+    form { display: flex; gap: 10px; padding: 16px 18px; border-top: 1px solid #26324b; }
+    input { min-width: 0; flex: 1; border: 1px solid #34435e; border-radius: 10px; padding: 12px; background: #0b1020; color: inherit; font: inherit; }
+    button { border: 0; border-radius: 10px; padding: 0 20px; background: #386be0; color: white; font: inherit; font-weight: 650; cursor: pointer; }
+    button:disabled { cursor: wait; opacity: .65; }
+    input:focus-visible, button:focus-visible { outline: 3px solid #9bb8ff; outline-offset: 2px; }
+    @media (max-width: 520px) { body { padding: 0; } main { min-height: 100vh; border: 0; border-radius: 0; } header { padding: 18px; } #messages { padding: 16px; } form { padding: 12px; } button { padding-inline: 15px; } }
+  </style>
 </head>
-
 <body>
+  <main>
+    <header>
+      <h1>OpenClaw local assistant</h1>
+      <p>Scheduled jobs are dry runs. This demo does not browse, post, or comment.</p>
+    </header>
+    <section id="messages" aria-live="polite" aria-label="Conversation"></section>
+    <form id="chat-form">
+      <input id="message" name="message" autocomplete="off" maxlength="1000" aria-label="Message" placeholder="Try: create a trending dry-run" required>
+      <button id="send" type="submit">Send</button>
+    </form>
+  </main>
+  <script>
+    const form = document.getElementById("chat-form");
+    const input = document.getElementById("message");
+    const sendButton = document.getElementById("send");
+    const messages = document.getElementById("messages");
 
-<div id="app">
+    function addMessage(text, role, isError = false) {
+      const paragraph = document.createElement("p");
+      paragraph.className = `message ${role}${isError ? " error" : ""}`;
+      paragraph.textContent = text;
+      messages.appendChild(paragraph);
+      messages.scrollTop = messages.scrollHeight;
+      return paragraph;
+    }
 
-  <div id="header">
-    🤖 Personaliz Assistant
-  </div>
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      const message = input.value.trim();
+      if (!message || sendButton.disabled) return;
 
-  <div id="chat"></div>
+      addMessage(message, "user");
+      input.value = "";
+      sendButton.disabled = true;
+      const status = addMessage("Working…", "assistant");
 
-  <div id="inputArea">
-    <input id="msg" placeholder="Type a message..." />
-    <button onclick="send()">Send</button>
-  </div>
-
-</div>
-
-<script>
-
-const chatDiv=document.getElementById("chat");
-const input=document.getElementById("msg");
-
-function addMessage(text,cls){
-  const div=document.createElement("div");
-  div.className="msg "+cls;
-  div.innerText=text;
-  chatDiv.appendChild(div);
-  chatDiv.scrollTop=chatDiv.scrollHeight;
-}
-
-async function send(){
-  const text=input.value.trim();
-  if(!text) return;
-
-  addMessage(text,"user");
-  input.value="";
-
-  addMessage("Typing...","bot");
-
-  const r=await fetch("http://localhost:3001/chat",{
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({message:text})
-  });
-
-  const d=await r.json();
-
-  chatDiv.lastChild.remove(); // remove "Typing..."
-  addMessage(d.reply,"bot");
-}
-
-input.addEventListener("keydown",e=>{
-  if(e.key==="Enter") send();
-});
-
-</script>
-
+      try {
+        const response = await fetch("/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message }),
+        });
+        const result = await response.json();
+        status.textContent = result.reply || result.error || "The server returned no message.";
+        if (!response.ok) status.classList.add("error");
+      } catch {
+        status.textContent = "Could not reach the local server. Check that OpenClaw is running and try again.";
+        status.classList.add("error");
+      } finally {
+        sendButton.disabled = false;
+        input.focus();
+      }
+    });
+  </script>
 </body>
 </html>

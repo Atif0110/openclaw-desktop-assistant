@@ -1,40 +1,60 @@
 const axios = require("axios");
-const db = require("./db");
+require("./config");
 
-function getApiKey(){
-  const row = db.prepare(
-    "SELECT value FROM settings WHERE key='apiKey'"
-  ).get();
-  return row?.value;
+const OLLAMA_BASE_URL = (process.env.OLLAMA_BASE_URL || "http://127.0.0.1:11434").replace(/\/$/, "");
+const OLLAMA_MODEL = process.env.OLLAMA_MODEL || "phi3:mini";
+
+function selectedProvider() {
+  const configured = (process.env.OPENCLAW_LLM_PROVIDER || "auto").toLowerCase();
+  if (configured === "auto") {
+    return process.env.OPENAI_API_KEY ? "openai" : "ollama";
+  }
+  if (configured === "openai" || configured === "ollama") {
+    return configured;
+  }
+  throw new Error("OPENCLAW_LLM_PROVIDER must be auto, openai, or ollama.");
 }
 
-async function localLLM(prompt){
-  const r = await axios.post(
-    "http://localhost:11434/api/generate",
-    { model:"phi3:mini", prompt, stream:false }
+async function localLLM(prompt) {
+  const response = await axios.post(
+    `${OLLAMA_BASE_URL}/api/generate`,
+    { model: OLLAMA_MODEL, prompt, stream: false },
+    { timeout: 20_000 },
   );
-  return r.data.response;
+  const answer = response.data?.response;
+  if (typeof answer !== "string" || !answer.trim()) {
+    throw new Error("Ollama returned an empty response.");
+  }
+  return answer.trim();
 }
 
-async function externalLLM(prompt){
-  const key = getApiKey();
+async function externalLLM(prompt) {
+  const key = process.env.OPENAI_API_KEY;
+  if (!key) {
+    throw new Error("OPENAI_API_KEY is not configured.");
+  }
 
-  const r = await axios.post(
+  const response = await axios.post(
     "https://api.openai.com/v1/chat/completions",
     {
-      model:"gpt-4o-mini",
-      messages:[{role:"user",content:prompt}]
+      model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+      messages: [{ role: "user", content: prompt }],
+      max_tokens: 500,
     },
-    { headers:{Authorization:`Bearer ${key}`} }
+    { headers: { Authorization: `Bearer ${key}` }, timeout: 30_000 },
   );
-
-  return r.data.choices[0].message.content;
+  const answer = response.data?.choices?.[0]?.message?.content;
+  if (typeof answer !== "string" || !answer.trim()) {
+    throw new Error("OpenAI returned an empty response.");
+  }
+  return answer.trim();
 }
 
-async function chat(prompt){
-  return getApiKey()
-    ? externalLLM(prompt)
-    : localLLM(prompt);
+async function chat(prompt) {
+  if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 2_000) {
+    throw new TypeError("Message must contain 1 to 2000 characters.");
+  }
+  return selectedProvider() === "openai" ? externalLLM(prompt) : localLLM(prompt);
 }
 
-module.exports = { chat };
+module.exports = { chat, selectedProvider };
